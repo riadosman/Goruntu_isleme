@@ -11,7 +11,7 @@ import threading
 import os
 import logging
 
-from signals import ear_hesapla, upscale_roi
+from signals import ear_hesapla, upscale_roi, PerclosBuffer
 
 
 CONFIG_FILE_NAME = "config.json"
@@ -171,8 +171,11 @@ while True:
             "eye_closed_start": prev_state.get("eye_closed_start"),
             "not_moving_start": prev_state.get("not_moving_start"),
             "durum":            "NORMAL",
-            "prev_durum": prev_state.get("durum", "NORMAL"),
+            "prev_durum":       prev_state.get("durum", "NORMAL"),
             "durum_renk":       DURUM_RENK["NORMAL"],
+            "perclos_buffer":   prev_state.get("perclos_buffer", PerclosBuffer(ayarlar["perclos_window_sec"])),
+            "perclos":          prev_state.get("perclos", 0.0),
+            "pitch":            prev_state.get("pitch", 0.0),
         }
 
     takip_listesi = new_tracks
@@ -227,6 +230,10 @@ while True:
 
                 ear_value = ear_hesapla(left_eye_landmarks, right_eye_landmarks)
 
+                now_ts = time.time()
+                state["perclos_buffer"].add(now_ts, ear_value < ayarlar["ear_threshold"])
+                state["perclos"] = state["perclos_buffer"].percent(now_ts)
+
                 if ear_value < ayarlar["ear_threshold"]:
                     if state["eye_closed_start"] is None:
                         state["eye_closed_start"] = time.time()
@@ -271,6 +278,10 @@ while True:
                     cv2.FONT_HERSHEY_SIMPLEX, ayarlar["fontScale"], renk, 2)
         cv2.putText(frame, state["durum"], (x2 - 120, y1 - 10),
                     cv2.FONT_HERSHEY_SIMPLEX, ayarlar["fontScale"], state["durum_renk"], 2)
+        cv2.putText(frame, f"PCL:{state['perclos']:.0f}% P:{state['pitch']:.0f}",
+                    (x1, y2 + 20),
+                    cv2.FONT_HERSHEY_SIMPLEX, ayarlar["fontScale"] * 0.7,
+                    state["durum_renk"], 1)
         
 
     cv2.imshow("Guard Watch", frame)

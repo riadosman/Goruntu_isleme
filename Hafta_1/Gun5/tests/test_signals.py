@@ -51,3 +51,37 @@ def test_upscale_roi_tiny_returned_unchanged():
 
 def test_upscale_roi_none_returned_unchanged():
     assert upscale_roi(None, min_size=384) is None
+
+
+from signals import PerclosBuffer
+
+
+def test_perclos_empty_buffer_returns_zero():
+    buf = PerclosBuffer(window_sec=60)
+    assert buf.percent(now=1000.0) == 0.0
+
+
+def test_perclos_all_closed_returns_100():
+    buf = PerclosBuffer(window_sec=60)
+    for t in range(10):
+        buf.add(float(t), True)
+    assert buf.percent(now=10.0) == 100.0
+
+
+def test_perclos_half_closed_returns_50():
+    buf = PerclosBuffer(window_sec=60)
+    for t in range(10):
+        buf.add(float(t), t % 2 == 0)
+    assert buf.percent(now=10.0) == 50.0
+
+
+def test_perclos_prunes_old_entries():
+    buf = PerclosBuffer(window_sec=60)
+    # 10 closed entries at t=0..9 (old)
+    for t in range(10):
+        buf.add(float(t), True)
+    # 10 open entries at t=100..109 (current)
+    for t in range(100, 110):
+        buf.add(float(t), False)
+    # At now=110 with window=60, old entries (t<50) are pruned
+    assert buf.percent(now=110.0) == 0.0

@@ -40,3 +40,33 @@ def upscale_roi(roi, min_size):
     new_w = int(round(w * scale))
     new_h = int(round(h * scale))
     return cv2.resize(roi, (new_w, new_h), interpolation=cv2.INTER_CUBIC)
+
+
+from collections import deque
+
+
+class PerclosBuffer:
+    """Per-track rolling buffer of (timestamp, is_closed) tuples.
+
+    percent(now) prunes entries older than `window_sec` and returns the
+    percentage of remaining entries that were `is_closed=True`.
+    """
+
+    def __init__(self, window_sec):
+        self.window_sec = float(window_sec)
+        self._buf = deque()
+
+    def add(self, now, is_closed):
+        self._buf.append((float(now), bool(is_closed)))
+
+    def _prune(self, now):
+        cutoff = now - self.window_sec
+        while self._buf and self._buf[0][0] < cutoff:
+            self._buf.popleft()
+
+    def percent(self, now):
+        self._prune(float(now))
+        if not self._buf:
+            return 0.0
+        closed = sum(1 for _, c in self._buf if c)
+        return 100.0 * closed / len(self._buf)
