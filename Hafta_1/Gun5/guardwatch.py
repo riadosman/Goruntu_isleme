@@ -11,6 +11,8 @@ import threading
 import os
 import logging
 
+from signals import ear_hesapla
+
 
 CONFIG_FILE_NAME = "config.json"
 
@@ -52,13 +54,6 @@ def oklid_mesafe(p1, p2):
 
 def merkez_noktasi(p1, p2):
     return ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
-
-def ear_hesapla(e1, e2):
-    p11, p12, p13, p14, p15, p16 = e1
-    p21, p22, p23, p24, p25, p26 = e2
-    e1_ear = (oklid_mesafe(p12, p16) + oklid_mesafe(p13, p15)) / (2 * oklid_mesafe(p11, p14))
-    e2_ear = (oklid_mesafe(p22, p26) + oklid_mesafe(p23, p25)) / (2 * oklid_mesafe(p21, p24))
-    return (e1_ear + e2_ear) / 2.0
 
 def id_to_color(id_):
     return (
