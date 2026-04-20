@@ -151,3 +151,59 @@ def compute_head_pose(face_landmarks, roi_shape):
         return float(pitch), float(roll), float(yaw)
     except Exception:
         return 0.0, 0.0, 0.0
+
+
+import logging as _logging
+import time as _time
+
+
+class GlobalCalibrator:
+    """Learn a shared EAR baseline from the first N seconds of usage.
+
+    Samples fed via update() are collected until `calibration_duration_sec`
+    passes. On the first ear_closed() call after that window, the threshold
+    is computed as `percentile * ratio` and cached. Before that, the
+    fallback `ear_threshold` from config is returned.
+    """
+
+    def __init__(self, config, now_fn=None):
+        self._duration    = float(config["calibration_duration_sec"])
+        self._min_samples = int(config["calibration_min_samples"])
+        self._percentile  = float(config["calibration_ear_percentile"])
+        self._ratio       = float(config["ear_closed_ratio"])
+        self._fallback    = float(config["ear_threshold"])
+        self._now_fn      = now_fn if now_fn is not None else _time.time
+        self._start       = self._now_fn()
+        self._samples     = []
+        self._cached      = None
+        self._finalized   = False
+
+    def update(self, ear_value):
+        # Only accept samples during the calibration window.
+        if self._finalized:
+            return
+        if (self._now_fn() - self._start) < self._duration:
+            self._samples.append(float(ear_value))
+
+    def ear_closed(self):
+        if self._finalized:
+            return self._cached
+        if (self._now_fn() - self._start) < self._duration:
+            return self._fallback
+        # Window just closed — finalize exactly once.
+        self._finalized = True
+        if len(self._samples) < self._min_samples:
+            _logging.warning(
+                f"Kalibrasyon yetersiz ornek ({len(self._samples)} < {self._min_samples}); "
+                f"varsayilan esige donuluyor ({self._fallback})"
+            )
+            self._cached = self._fallback
+            return self._cached
+        import numpy as _np
+        baseline = float(_np.percentile(self._samples, self._percentile))
+        self._cached = baseline * self._ratio
+        _logging.info(
+            f"Kalibrasyon tamamlandi: baseline={baseline:.3f}, threshold={self._cached:.3f} "
+            f"(n={len(self._samples)} ornek)"
+        )
+        return self._cached

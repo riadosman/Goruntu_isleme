@@ -129,3 +129,45 @@ def test_compute_head_pose_failure_returns_zeros():
     # Empty landmark list — cannot index into required points, must not raise.
     pitch, roll, yaw = compute_head_pose([], (480, 640))
     assert (pitch, roll, yaw) == (0.0, 0.0, 0.0)
+
+
+from signals import GlobalCalibrator
+
+
+def _cal_config(**overrides):
+    base = {
+        "calibration_duration_sec": 30,
+        "calibration_min_samples": 5,
+        "calibration_ear_percentile": 10,
+        "ear_closed_ratio": 0.72,
+        "ear_threshold": 0.21,
+    }
+    base.update(overrides)
+    return base
+
+
+def test_calibrator_pre_window_returns_fallback():
+    t = [0.0]
+    cal = GlobalCalibrator(_cal_config(), now_fn=lambda: t[0])
+    cal.update(0.30)
+    assert cal.ear_closed() == 0.21
+
+
+def test_calibrator_post_window_with_samples_returns_calibrated():
+    t = [0.0]
+    cal = GlobalCalibrator(_cal_config(), now_fn=lambda: t[0])
+    for v in [0.28, 0.30, 0.31, 0.29, 0.32, 0.27, 0.33]:
+        cal.update(v)
+    t[0] = 31.0
+    threshold = cal.ear_closed()
+    # 10th percentile of the samples above is ~0.276, times 0.72 ~= 0.199
+    assert 0.18 < threshold < 0.22
+    # Second call should return the cached value, not recompute.
+    assert cal.ear_closed() == threshold
+
+
+def test_calibrator_post_window_without_samples_returns_fallback():
+    t = [0.0]
+    cal = GlobalCalibrator(_cal_config(), now_fn=lambda: t[0])
+    t[0] = 31.0
+    assert cal.ear_closed() == 0.21
