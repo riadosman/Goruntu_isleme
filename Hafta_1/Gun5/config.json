@@ -31,5 +31,13 @@
   "zaman_formati": "%Y-%m-%d",
   "log_dosyasi": "app.log",
   "referans_genislik": 640,
-  "referans_mesafe": 50
+  "referans_mesafe": 50,
+  "mediapipe_min_size": 384,
+  "perclos_window_sec": 60,
+  "calibration_duration_sec": 30,
+  "calibration_min_samples": 20,
+  "calibration_ear_percentile": 10,
+  "ear_closed_ratio": 0.72,
+  "head_pitch_drowsy": 20.0,
+  "head_pitch_sleeping": 35.0
 }
