@@ -102,6 +102,8 @@ def frame_kaydet(frame,id_, state):
 
 model     = YOLO(ayarlar["Yolo_modeli"])
 cap       = cv2.VideoCapture(ayarlar["kamera_id"])
+cap.set(cv2.CAP_PROP_FRAME_WIDTH,  1280)
+cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
 genislik = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
 yukseklik = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 

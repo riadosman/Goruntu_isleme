@@ -5,7 +5,7 @@
   "hareket_piksel_esigi": 20.0,
   "yolo_confidence": 0.4,
   "tracker_max_mesafe": 100,
-  "Yolo_modeli": "yolov8n.pt",
+  "Yolo_modeli": "yolo26n.pt",
   "kamera_id": 0,
   "face_landmarker_path": "C:/Users/Public/face_landmarker.task",
   "LEFT_EYE_IDX": [33, 160, 158, 133, 153, 144],
