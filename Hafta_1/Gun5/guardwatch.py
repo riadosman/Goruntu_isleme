@@ -11,7 +11,7 @@ import threading
 import os
 import logging
 
-from signals import ear_hesapla
+from signals import ear_hesapla, upscale_roi
 
 
 CONFIG_FILE_NAME = "config.json"
@@ -186,7 +186,8 @@ while True:
         if roi is None or roi.size == 0:
             continue
 
-        h_roi, w_roi = roi.shape[:2]
+        roi_for_mp = upscale_roi(roi, ayarlar["mediapipe_min_size"])
+        h_roi, w_roi = roi_for_mp.shape[:2]
 
         dist = oklid_mesafe(state["prev_center"], state["merkez"])
 
@@ -206,7 +207,7 @@ while True:
 
         state["prev_center"] = state["merkez"]
 
-        rgb_roi      = cv2.cvtColor(roi, cv2.COLOR_BGR2RGB)
+        rgb_roi      = cv2.cvtColor(roi_for_mp, cv2.COLOR_BGR2RGB)
         mp_image     = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_roi)
         face_results = landmarker.detect(mp_image)
 

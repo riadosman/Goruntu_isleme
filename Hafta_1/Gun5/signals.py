@@ -15,3 +15,28 @@ def ear_hesapla(e1, e2):
     e1_ear = (oklid_mesafe(p12, p16) + oklid_mesafe(p13, p15)) / (2 * oklid_mesafe(p11, p14))
     e2_ear = (oklid_mesafe(p22, p26) + oklid_mesafe(p23, p25)) / (2 * oklid_mesafe(p21, p24))
     return (e1_ear + e2_ear) / 2.0
+
+
+import cv2
+
+
+def upscale_roi(roi, min_size):
+    """Scale a BGR image so its longest side is at least `min_size` pixels.
+
+    Returns the input unchanged when:
+      - roi is None
+      - max(h, w) < 20 (too small; MediaPipe would fail regardless)
+      - max(h, w) >= min_size (already large enough)
+
+    Uses cv2.INTER_CUBIC and preserves aspect ratio.
+    """
+    if roi is None:
+        return None
+    h, w = roi.shape[:2]
+    longest = max(h, w)
+    if longest < 20 or longest >= min_size:
+        return roi
+    scale = min_size / longest
+    new_w = int(round(w * scale))
+    new_h = int(round(h * scale))
+    return cv2.resize(roi, (new_w, new_h), interpolation=cv2.INTER_CUBIC)
