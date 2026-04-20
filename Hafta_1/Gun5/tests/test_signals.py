@@ -85,3 +85,47 @@ def test_perclos_prunes_old_entries():
         buf.add(float(t), False)
     # At now=110 with window=60, old entries (t<50) are pruned
     assert buf.percent(now=110.0) == 0.0
+
+
+from signals import compute_head_pose
+
+
+class _FakeLm:
+    """Stand-in for a MediaPipe NormalizedLandmark — only .x and .y are used."""
+
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+
+def _build_landmark_list(points):
+    """points is {index: (x, y)} in normalized [0,1]. Returns a list where
+    unused indices are filled with dummy (0, 0) landmarks."""
+    max_idx = max(points)
+    lst = [_FakeLm(0.0, 0.0) for _ in range(max_idx + 1)]
+    for i, (x, y) in points.items():
+        lst[i] = _FakeLm(x, y)
+    return lst
+
+
+def test_compute_head_pose_frontal_face_returns_small_angles():
+    # Build a symmetric frontal face: nose centered, eyes/mouth symmetric around x=0.5
+    points = {
+        1:   (0.50, 0.50),   # nose tip
+        152: (0.50, 0.80),   # chin
+        33:  (0.35, 0.45),   # left eye outer
+        263: (0.65, 0.45),   # right eye outer
+        61:  (0.40, 0.65),   # left mouth corner
+        291: (0.60, 0.65),   # right mouth corner
+    }
+    lms = _build_landmark_list(points)
+    pitch, roll, yaw = compute_head_pose(lms, (480, 640))
+    assert abs(pitch) < 20.0
+    assert abs(roll) < 10.0
+    assert abs(yaw) < 20.0
+
+
+def test_compute_head_pose_failure_returns_zeros():
+    # Empty landmark list — cannot index into required points, must not raise.
+    pitch, roll, yaw = compute_head_pose([], (480, 640))
+    assert (pitch, roll, yaw) == (0.0, 0.0, 0.0)

@@ -70,3 +70,84 @@ class PerclosBuffer:
             return 0.0
         closed = sum(1 for _, c in self._buf if c)
         return 100.0 * closed / len(self._buf)
+
+
+import numpy as np
+import math
+
+
+# Indices into MediaPipe FaceLandmarker's 478-point face mesh
+_HEAD_POSE_LANDMARK_IDS = (
+    1,    # nose tip
+    152,  # chin
+    33,   # left eye outer corner
+    263,  # right eye outer corner
+    61,   # left mouth corner
+    291,  # right mouth corner
+)
+
+# 3D model points in millimetres, matching the order above. Uses OpenCV
+# image convention (Y down) so a frontal face → identity rotation and
+# pitch ≈ 0°. Offsets calibrated to typical face geometry.
+_MODEL_POINTS_3D = np.array([
+    (0.0,    0.0,    0.0),       # nose tip
+    (0.0,    63.6,  -12.5),      # chin (below nose)
+    (-43.3, -10.6,  -26.0),      # left eye outer (slightly above nose)
+    (43.3,  -10.6,  -26.0),      # right eye outer
+    (-28.9,  31.9,  -24.1),      # left mouth corner (below nose)
+    (28.9,   31.9,  -24.1),      # right mouth corner
+], dtype=np.float64)
+
+
+def compute_head_pose(face_landmarks, roi_shape):
+    """Return (pitch, roll, yaw) in degrees from MediaPipe face landmarks.
+
+    face_landmarks: sequence of objects with `.x` and `.y` attributes in [0,1]
+    roi_shape: (h, w) of the image the landmarks are expressed in
+
+    Returns (0.0, 0.0, 0.0) on any failure (missing landmarks, solvePnP failure).
+    """
+    try:
+        import cv2
+        h, w = roi_shape
+        image_points = np.array(
+            [(face_landmarks[i].x * w, face_landmarks[i].y * h) for i in _HEAD_POSE_LANDMARK_IDS],
+            dtype=np.float64,
+        )
+        focal = float(w)
+        center = (w / 2.0, h / 2.0)
+        camera_matrix = np.array([
+            [focal, 0,     center[0]],
+            [0,     focal, center[1]],
+            [0,     0,     1],
+        ], dtype=np.float64)
+        dist_coeffs = np.zeros((4, 1), dtype=np.float64)
+
+        ok, rvec, _tvec = cv2.solvePnP(
+            _MODEL_POINTS_3D, image_points, camera_matrix, dist_coeffs,
+            flags=cv2.SOLVEPNP_EPNP,
+        )
+        if not ok:
+            return 0.0, 0.0, 0.0
+
+        rot_mat, _ = cv2.Rodrigues(rvec)
+        # Extract Euler angles (ZYX convention) from the rotation matrix.
+        sy = math.sqrt(rot_mat[0, 0] ** 2 + rot_mat[1, 0] ** 2)
+        singular = sy < 1e-6
+        if not singular:
+            pitch = math.degrees(math.atan2(rot_mat[2, 1], rot_mat[2, 2]))
+            yaw   = math.degrees(math.atan2(-rot_mat[2, 0], sy))
+            roll  = math.degrees(math.atan2(rot_mat[1, 0], rot_mat[0, 0]))
+        else:
+            pitch = math.degrees(math.atan2(-rot_mat[1, 2], rot_mat[1, 1]))
+            yaw   = math.degrees(math.atan2(-rot_mat[2, 0], sy))
+            roll  = 0.0
+        # Fold any leftover half-turn from OpenCV version drift so a
+        # frontal face reads ~0°.
+        if pitch > 90.0:
+            pitch -= 180.0
+        elif pitch < -90.0:
+            pitch += 180.0
+        return float(pitch), float(roll), float(yaw)
+    except Exception:
+        return 0.0, 0.0, 0.0

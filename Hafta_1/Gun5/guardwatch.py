@@ -11,7 +11,7 @@ import threading
 import os
 import logging
 
-from signals import ear_hesapla, upscale_roi, PerclosBuffer
+from signals import ear_hesapla, upscale_roi, PerclosBuffer, compute_head_pose
 
 
 CONFIG_FILE_NAME = "config.json"
@@ -234,7 +234,13 @@ while True:
                 state["perclos_buffer"].add(now_ts, ear_value < ayarlar["ear_threshold"])
                 state["perclos"] = state["perclos_buffer"].percent(now_ts)
 
-                if ear_value < ayarlar["ear_threshold"]:
+                pitch, roll, yaw = compute_head_pose(face_landmarks, (h_roi, w_roi))
+                state["pitch"] = pitch
+
+                eye_closed = ear_value < ayarlar["ear_threshold"]
+                head_down  = pitch > ayarlar["head_pitch_drowsy"]
+                if eye_closed or head_down:
+                    tag = "GOZ" if eye_closed else "BAS_DUSUK"
                     if state["eye_closed_start"] is None:
                         state["eye_closed_start"] = time.time()
                     else:
@@ -245,7 +251,7 @@ while True:
                             # frame_kaydet(roi,id_, state)
                             t = threading.Thread(target=frame_kaydet, args=(roi.copy(),id_, state))
                             t.start()
-                            logging.info(f"GOZ IHLALI BASLADI ID: {id_}")
+                            logging.info(f"{tag} IHLALI BASLADI ID: {id_}")
 
                             if state["not_moving_start"] is not None:
                                 move_elapsed = time.time() - state["not_moving_start"]
