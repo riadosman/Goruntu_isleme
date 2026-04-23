@@ -16,7 +16,6 @@ from signals import ear_hesapla, upscale_roi, PerclosBuffer, compute_head_pose, 
 
 CONFIG_FILE_NAME = "config.json"
 
-alarm_caliniyor = False
 takip_listesi = {}
 sonraki_id = 0
 
@@ -24,11 +23,26 @@ sonraki_id = 0
 with open(CONFIG_FILE_NAME, "r") as dosya:
     ayarlar = json.load(dosya)
 
-logging.basicConfig(
-    filename=ayarlar["log_dosyasi"],
-    level=logging.INFO,
-    format="%(asctime)s | %(message)s"
-)
+
+class FlushingFileHandler(logging.FileHandler):
+    def emit(self, record):
+        super().emit(record)
+        try:
+            os.fsync(self.stream.fileno())
+        except (OSError, ValueError):
+            pass
+
+
+_log_formatter = logging.Formatter("%(asctime)s | %(message)s")
+_file_handler = FlushingFileHandler(ayarlar["log_dosyasi"], encoding="utf-8")
+_file_handler.setFormatter(_log_formatter)
+_console_handler = logging.StreamHandler()
+_console_handler.setFormatter(_log_formatter)
+
+_root_logger = logging.getLogger()
+_root_logger.setLevel(logging.INFO)
+_root_logger.addHandler(_file_handler)
+_root_logger.addHandler(_console_handler)
 
 DURUM_ONCELIK = {
     "NORMAL":     0,
@@ -72,15 +86,58 @@ def extract_roi(frame, x1, y1, x2, y2, padding=0):
         return None, (x1p, y1p, x2p, y2p)
     return frame[y1p:y2p, x1p:x2p], (x1p, y1p, x2p, y2p)
 
+
+class RTSPGrabber:
+    def __init__(self, source, warmup_sec=3.0):
+        self.cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG)
+        try:
+            self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        except Exception:
+            pass
+        self._lock = threading.Lock()
+        self._latest = None
+        self._running = True
+        self._thread = threading.Thread(target=self._reader, daemon=True)
+        self._thread.start()
+
+        baslangic = time.time()
+        while time.time() - baslangic < warmup_sec:
+            with self._lock:
+                if self._latest is not None:
+                    return
+            time.sleep(0.05)
+
+    def _reader(self):
+        while self._running:
+            ret, frame = self.cap.read()
+            if not ret:
+                time.sleep(0.01)
+                continue
+            with self._lock:
+                self._latest = frame
+
+    def isOpened(self):
+        return self.cap.isOpened()
+
+    def read(self):
+        with self._lock:
+            frame = self._latest
+        if frame is None:
+            return False, None
+        return True, frame
+
+    def get(self, prop):
+        return self.cap.get(prop)
+
+    def release(self):
+        self._running = False
+        self._thread.join(timeout=1.0)
+        self.cap.release()
+
 def alarm_cal():
-    global alarm_caliniyor
-    if alarm_caliniyor:
-        return  # Zaten caliniyor, tekrar baslatma
-    alarm_caliniyor = True
-    # ... ses cal ...
-    import winsound  # veya platform'a gore
-    winsound.Beep(1000, 2000)  # 1000Hz, 2 saniye
-    alarm_caliniyor = False
+    if pygame.mixer.music.get_busy():
+        return
+    pygame.mixer.music.play()
 
 def frame_kaydet(frame,id_, state):
     zaman = datetime.now().strftime(ayarlar["zaman_formati"]) # "%Y-%m-%d"
@@ -96,11 +153,23 @@ def frame_kaydet(frame,id_, state):
 
 
 model     = YOLO(ayarlar["Yolo_modeli"])
-cap       = cv2.VideoCapture(ayarlar["kamera_id"])
-cap.set(cv2.CAP_PROP_FRAME_WIDTH,  1280)
-cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+
+kamera_kaynagi = ayarlar["kamera_id"]
+if isinstance(kamera_kaynagi, str):
+    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp"
+    cap = RTSPGrabber(kamera_kaynagi)
+else:
+    cap = cv2.VideoCapture(kamera_kaynagi)
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH,  1280)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+
+if not cap.isOpened():
+    logging.error(f"Kamera acilamadi: {kamera_kaynagi}")
+    raise RuntimeError(f"Kamera acilamadi: {kamera_kaynagi}")
+
 genislik = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
 yukseklik = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+logging.info(f"Kamera baglandi: {kamera_kaynagi} ({genislik}x{yukseklik})")
 
 pygame.mixer.init()
 pygame.mixer.music.load(ayarlar["sound_file"])
@@ -163,6 +232,7 @@ while True:
         else:
             matched_id  = sonraki_id
             sonraki_id += 1
+            logging.info(f"YENI TAKIP BASLADI | ID: {matched_id}")
 
         prev_state = takip_listesi.get(matched_id, {})
 
@@ -180,11 +250,13 @@ while True:
             "pitch":            prev_state.get("pitch", 0.0),
         }
 
+    for eski_id in takip_listesi.keys() - new_tracks.keys():
+        logging.info(f"TAKIP KAYBEDILDI | ID: {eski_id}")
+
     takip_listesi = new_tracks
-    
+
     for id_, state in takip_listesi.items():
 
-        logging.info(f"Kisi tespit edildi. ID: {id_}, Durum: {state['durum']}")
         x1, y1, x2, y2 = state["kutu"]
 
         roi, (rx1, ry1, rx2, ry2) = extract_roi(frame, x1, y1, x2, y2, padding=ROI_PADDING)
@@ -203,10 +275,8 @@ while True:
                 elapsed = time.time() - state["not_moving_start"]
                 if elapsed >= ayarlar["hareketsizlik_limit_sn"] and state["durum"] != "HAREKETSIZ":
                     set_durum_if_higher(state, "HAREKETSIZ")
-                    # frame_kaydet(roi,id_, state)
                     t = threading.Thread(target=frame_kaydet, args=(roi.copy(),id_, state))
                     t.start()
-                    logging.info(f"HAREKETSIZ IHLALI BASLADI ID: {id_}")
         else:
             state["not_moving_start"] = None
 
@@ -253,26 +323,16 @@ while True:
 
                         if eye_elapsed >= ayarlar["goz_kapali_limit_sn"] and state["durum"] != "GOZ_KAPALI":
                             set_durum_if_higher(state, "GOZ_KAPALI")
-                            # frame_kaydet(roi,id_, state)
                             t = threading.Thread(target=frame_kaydet, args=(roi.copy(),id_, state))
                             t.start()
-                            logging.info(f"{tag} IHLALI BASLADI ID: {id_}")
 
                             if state["not_moving_start"] is not None:
                                 move_elapsed = time.time() - state["not_moving_start"]
                                 if move_elapsed >= ayarlar["hareketsizlik_limit_sn"]:
                                     set_durum_if_higher(state, "UYUYOR")
-                                    # ODEV 2 GUN 5
-                                    t = threading.Thread(target=alarm_cal, daemon=True)
-                                    t.start()
-                                    # frame_kaydet(roi,id_, state)
+                                    alarm_cal()
                                     t = threading.Thread(target=frame_kaydet, args=(roi.copy(),id_, state))
                                     t.start()
-                                    logging.info(f"UYKU IHLALI BASLADI ID: {id_}")
-
-                                    # ANA CALISMA
-                                    # if not pygame.mixer.music.get_busy():
-                                    #     pygame.mixer.music.play()
                 else:
                     state["eye_closed_start"] = None
 

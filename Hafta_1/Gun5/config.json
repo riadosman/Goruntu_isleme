@@ -6,7 +6,7 @@
   "yolo_confidence": 0.4,
   "tracker_max_mesafe": 100,
   "Yolo_modeli": "yolo26n.pt",
-  "kamera_id": 0,
+  "kamera_id": "rtsp://admin:collbrai&camera5@192.168.1.64:554/Streaming/Channels/101",
   "face_landmarker_path": "C:/Users/Public/face_landmarker.task",
   "LEFT_EYE_IDX": [33, 160, 158, 133, 153, 144],
   "RIGHT_EYE_IDX": [362, 385, 387, 263, 373, 380],
