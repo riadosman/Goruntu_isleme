@@ -32,8 +32,9 @@
 │ agent.py           │         │ DeviceConnector    │         │ <video> HLS  ──┐│
 │  ├ HTTP+WS server  │ ◀──WS───┤ (her cihaz için    │         │                ││
 │  ├ SQLite queue    │ ◀──HTTP─┤  persistent client)│         │                ││
-│  └ MediaMTX :8554  │         │                    │         │                ││
-│                    │         │  Postgres (v1.5)   │         │                ││
+│  │  (offline buf.) │         │                    │         │                ││
+│  └ MediaMTX :8554  │         │  Postgres          │         │                ││
+│                    │         │  ./uploads (disk)  │         │                ││
 │ cloudflared        │ ──── jetson-X.fleet.x ────────────────────────────────────┘
 │  (stable URL)      │
 └────────────────────┘         └────────────────────┘         └─────────────────┘
@@ -51,7 +52,7 @@
 
 5. **Stream backend'den geçmez.** Panel direkt `https://jetson-X.fleet.x/stream.m3u8` üzerinden alır. Backend sadece URL'yi proxy'ler değil, sahibi olarak bilgi tutar. Bu pilot ölçekte bile bandwidth maliyetini patlatmaz.
 
-6. **DB strategisi:** SQLite başlangıç (v1) → Postgres'e geçiş (v1.5/Faz 5). Alembic migration baştan kurulu. 1-5 cihaz pilot için SQLite tek-process FastAPI'de yeter.
+6. **DB stratejisi:** Postgres baştan itibaren (Docker Compose dev + prod). Alembic migration Faz 0'da kurulu. Dev/prod parity ile geç entegrasyon riskini ortadan kaldırıyor; 1 vCPU VPS'te 1-5 cihaz pilot için zaten yeter. (Agent tarafında SQLite kullanılır — bu offline queue içindir, backend'in DB'siyle karıştırılmamalı.)
 
 ---
 
@@ -142,7 +143,7 @@ Her faz sonu = demo edilebilir bir şey. Solo dev için sekansiyel.
 **Teslim:**
 - VPS (1 vCPU yeter) + Docker Compose prod
 - Caddy + Let's Encrypt (otomatik HTTPS)
-- SQLite → Postgres migration (Alembic)
+- Backup/restore scripti (postgres pg_dump cron)
 - systemd unit'ları: `guardwatch.service`, `guardwatch-agent.service`, `cloudflared.service`
 - `install_agent.sh` public dağıtım (curl | bash)
 - 90+ gün screenshot temizleme cron
